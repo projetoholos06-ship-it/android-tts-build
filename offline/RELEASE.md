@@ -11,3 +11,6 @@ Added manual offline-security workflow to retrieve HF revision and LFS SHA-256 m
 
 ## Evidence review — 2026-11-29
 Run 46293538826 succeeded. Both uploaded ZIP SHA256 values exactly match GitHub artifact digests. OSV returned no advisories for 129 queried Maven coordinates; native audit remains incomplete. Native revisions: qwen3-tts.cpp 4562731dc612cb87b4cd1eedac275a17d1078773; ggml eced84c86f8b012c752c016f7fe789adea168e1e. Model revision and LFS hashes recorded in offline/models.lock.json from metadata evidence, not from downloaded model bytes. Third-party provenance remains a limitation. Release compilation and runtime validation pending. No paid resources requested. Permanent diary sync pending.
+
+## Unsigned release build — 2026-11-29
+Run 46294574943 / job 141445538088 succeeded in 4m27s. Logs confirm BUILD SUCCESSFUL, model verification script invoked, AAPT gates for INTERNET permission and application-debuggable passed. Artifact 15324270009 (offline-release-unsigned), 13982758 bytes, ZIP SHA256 54497635621619810ffc92f858e1fa93c5980daac978bcd791fdc444bd9e164b. KSP AWT NullPointerException remains a nonfatal build anomaly. Independent ZIP/APK inspection, signing, native audit and device tests pending. Do not install unsigned APK. Permanent diary sync pending.
