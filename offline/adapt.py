@@ -47,8 +47,10 @@ s=s[:start]+'''    fun importModels(uris: List<Uri>) {
                     }
                 }
             }
+            stopBusyTicker()
             refreshModelState()
-            result.exceptionOrNull()?.let { failure -> _uiState.update { it.copy(error = failure.message) } }
+            _uiState.update { it.copy(busy = false, downloading = false,
+                error = result.exceptionOrNull()?.message) }
         }
     }
 
