@@ -21,6 +21,7 @@ jobs:
         run: |
           python3 offline/adapt.py
           python3 offline/release.py
+          python3 offline/verify_models.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
