@@ -1,0 +1,53 @@
+name: Offline release candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtain pinned source
+        run: |
+          git clone https://github.com/Danmoreng/qwen3-tts-android.git source
+          git -C source checkout --detach 35738304b31c425cc08fb5405372fedfd6531b3b
+          git -C source submodule update --init --recursive
+          git -C source submodule status --recursive
+      - name: Apply offline and release adaptations
+        run: |
+          python3 offline/adapt.py
+          python3 offline/release.py
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build unsigned release and inventory
+        working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > dependencies-release.txt
+          ./gradlew --no-daemon :app:assembleRelease -Pqwen.openmp=false -Pqwen.vulkan=false -Pqwen.opencl=false
+          mkdir -p ../output
+          cp app/build/outputs/apk/release/*unsigned.apk ../output/
+          cp dependencies-release.txt ../output/
+      - name: Verify release manifest
+        run: |
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$AAPT" dump badging output/*unsigned.apk > output/badging.txt
+          "$AAPT" dump permissions output/*unsigned.apk > output/permissions.txt
+          ! grep -q 'android.permission.INTERNET' output/permissions.txt
+          ! grep -q 'application-debuggable' output/badging.txt
+          "$AAPT" dump xmltree output/*unsigned.apk AndroidManifest.xml > output/manifest.txt
+          ! grep -q 'PreviewActivity' output/manifest.txt
+          cd output
+          sha256sum *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-release-unsigned
+          path: output/
+          retention-days: 2
+          if-no-files-found: error
