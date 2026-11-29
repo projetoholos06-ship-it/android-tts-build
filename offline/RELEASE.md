@@ -17,3 +17,6 @@ Run 46294574943 / job 141445538088 succeeded in 4m27s. Logs confirm BUILD SUCCES
 
 ## Local artifact inspection — 2026-11-29
 Uploaded ZIP independently hashed: matches GitHub digest. APK 48947324 bytes, SHA256 91fa8e18e168abdc70b4dedcdc21a61582e0444b3474e4f88a9eda1a7b2e159d matches included SHA256SUMS. ZIP inspection shows six ARM64 native libraries; no APK signing block marker found. Included AAPT reports show RECORD_AUDIO and signature-protected internal receiver permission only, allowBackup=false, no INTERNET or debuggable flag. Package remains com.qwen.tts.android. Manifest reports not independently decoded from binary in this inspection. Native audit, signing verification, runtime model hash tests and permanent diary sync pending. No installation approved.
+
+## Complementary ELF audit
+All six ARM64 shared objects inspected with readelf: GNU_STACK RW, GNU_RELRO and BIND_NOW present; no TEXTREL entries. Dynamic dependencies inventoried. This is hardening evidence, not a native CVE clearance. Local Windows signing script prepared outside repository; no private key generated. Android apksigner and zipalign unavailable in audit environment. Owner-controlled local signing, native CVE review and runtime tests remain pending. No installation approved or paid resources initiated.
