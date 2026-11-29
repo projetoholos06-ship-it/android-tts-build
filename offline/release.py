@@ -23,17 +23,18 @@ assets.mkdir(parents=True, exist_ok=True)
 # Make both application and launcher labels consistent.
 strings = Path("source/app/src/main/res/values/strings.xml")
 s = strings.read_text()
-s, count = re.subn(r'(<string\\s+name="app_name">).*?(</string>)',
-                   r'\\g<1>Almiah Engine Offline\\2', s, count=1, flags=re.S)
-assert count == 1, "Launcher app_name resource not found"
-strings.write_text(s)
+old = '<string name="app_name">Qwen3 TTS</string>'
+new = '<string name="app_name">Almiah Engine Offline</string>'
+assert s.count(old) == 1, "Launcher app_name resource not found"
+strings.write_text(s.replace(old, new))
 
 # Include the upstream Android application license and Qwen3-TTS model license.
 notices = assets / "THIRD_PARTY_NOTICES.txt"
+nl = chr(10)
 notices.write_text(
-    "Qwen3-TTS Android application (pinned source revision 35738304b31c425cc08fb5405372fedfd6531b3b)\\n"
-    "MIT License\\n\\n" + Path("offline/licenses/ANDROID-APP-MIT.txt").read_text() +
-    "\\nQwen3-TTS model and 12Hz tokenizer (Apache-2.0; upstream QwenLM/Qwen3-TTS)\\n"
-    "The selected GGUF repository identifies this model package as Apache-2.0.\\n\\n" +
+    "Qwen3-TTS Android application (pinned source revision 35738304b31c425cc08fb5405372fedfd6531b3b)" + nl +
+    "MIT License" + nl * 2 + Path("offline/licenses/ANDROID-APP-MIT.txt").read_text() +
+    nl + "Qwen3-TTS model and 12Hz tokenizer (Apache-2.0; upstream QwenLM/Qwen3-TTS)" + nl +
+    "The selected GGUF repository identifies this model package as Apache-2.0." + nl * 2 +
     Path("offline/licenses/QWEN-APACHE-2.0.txt").read_text()
 )
