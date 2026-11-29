@@ -11,6 +11,8 @@ def replace(old,new):
     global s
     assert s.count(old)==1, old
     s=s.replace(old,new)
+replace('    LanguageOption("English", 2050),', '    LanguageOption("Português (Brasil)", 2071),\n    LanguageOption("Automatic", -1),\n    LanguageOption("English", 2050),')
+replace('val selectedLanguageId: Int = 2050','val selectedLanguageId: Int = 2071')
 start=s.index("    fun downloadModel() {")
 end=s.index("    fun loadModel()",start)
 s=s[:start]+'''    fun importModels(uris: List<Uri>) {
