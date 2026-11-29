@@ -107,16 +107,51 @@ replace('        val result = recorder.stop() ?: return\n        viewModelScope.
                                 }
                             }
                         } ?: error("Cannot read WAV")
-                        val header = ByteArray(12)
-                        file.inputStream().use { require(it.read(header) == 12) }
-                        require(String(header, 0, 4) == "RIFF" && String(header, 8, 4) == "WAVE") { "Invalid WAV" }
-                        file
+                        val duration = validateReferenceWav(file)
+                        Pair(file, duration)
                     } catch (e: Exception) { file.delete(); throw e }
                 }
             }
             stopBusyTicker()
             _uiState.update { it.copy(busy = false, error = result.exceptionOrNull()?.message) }
-            result.getOrNull()?.let { createVoiceFromFile(name, it, 0L) }
+            result.getOrNull()?.let { createVoiceFromFile(name, it.first, it.second) }
+        }
+    }
+
+    private fun validateReferenceWav(file: File): Long {
+        java.io.RandomAccessFile(file, "r").use { f ->
+            fun tag(): String = ByteArray(4).also { f.readFully(it) }.toString(Charsets.US_ASCII)
+            fun u16(): Int = f.readUnsignedByte() or (f.readUnsignedByte() shl 8)
+            fun u32(): Long = u16().toLong() or (u16().toLong() shl 16)
+            require(f.length() in 44L..20_000_000L && tag() == "RIFF") { "Invalid RIFF" }
+            require(u32() + 8 == f.length() && tag() == "WAVE") { "Invalid WAV size" }
+            var rate = 0L
+            var align = 0
+            var data = -1L
+            while (f.filePointer < f.length()) {
+                require(f.length() - f.filePointer >= 8) { "Truncated WAV chunk" }
+                val id = tag()
+                val size = u32()
+                val end = f.filePointer + size + (size and 1L)
+                require(end <= f.length()) { "Truncated WAV payload" }
+                if (id == "fmt ") {
+                    require(rate == 0L && size >= 16 && u16() == 1) { "PCM required" }
+                    val channels = u16()
+                    rate = u32()
+                    val byteRate = u32()
+                    align = u16()
+                    val bits = u16()
+                    require(channels == 1 && rate in 16000L..48000L && bits == 16 && align == 2 && byteRate == rate * align) { "Use mono PCM16, 16-48 kHz" }
+                } else if (id == "data") {
+                    require(data == -1L && rate > 0) { "Invalid data chunk" }
+                    data = size
+                }
+                f.seek(end)
+            }
+            require(rate > 0 && align > 0 && data > 0 && data % align == 0L) { "Invalid PCM data" }
+            val duration = data * 1000 / (rate * align)
+            require(duration in 1000L..60000L) { "Reference must be 1-60 seconds" }
+            return duration
         }
     }
 
@@ -134,4 +169,9 @@ replace('                if (recorderState.isRecording) {\n                    L
                     enabled = !state.busy && !recorderState.isRecording && state.modelReady) { Text("Import WAV") }
                 if (recorderState.isRecording) {
                     LinearProgressIndicator''')
+replace('            val created = runCatching {','            var incompleteDir: File? = null\n            val created = runCatching {')
+replace('val targetDir = File(voiceDir, voiceId).apply { mkdirs() }','val targetDir = File(voiceDir, voiceId).apply { mkdirs() }\n                    incompleteDir = targetDir')
+replace('            created.fold(','            runCatching { source.delete() }\n            created.fold(')
+replace('                    dao.insertVoice(voice)','                    try { dao.insertVoice(voice) } catch (e: Exception) {\n                        incompleteDir?.deleteRecursively()\n                        stopBusyTicker()\n                        _uiState.update { it.copy(busy = false, error = e.message) }\n                        return@fold\n                    }')
+replace('                onFailure = { throwable ->\n                    stopBusyTicker()','                onFailure = { throwable ->\n                    incompleteDir?.deleteRecursively()\n                    stopBusyTicker()')
 p.write_text(s)
