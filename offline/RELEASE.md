@@ -14,3 +14,6 @@ Run 46293538826 succeeded. Both uploaded ZIP SHA256 values exactly match GitHub 
 
 ## Unsigned release build — 2026-11-29
 Run 46294574943 / job 141445538088 succeeded in 4m27s. Logs confirm BUILD SUCCESSFUL, model verification script invoked, AAPT gates for INTERNET permission and application-debuggable passed. Artifact 15324270009 (offline-release-unsigned), 13982758 bytes, ZIP SHA256 54497635621619810ffc92f858e1fa93c5980daac978bcd791fdc444bd9e164b. KSP AWT NullPointerException remains a nonfatal build anomaly. Independent ZIP/APK inspection, signing, native audit and device tests pending. Do not install unsigned APK. Permanent diary sync pending.
+
+## Local artifact inspection — 2026-11-29
+Uploaded ZIP independently hashed: matches GitHub digest. APK 48947324 bytes, SHA256 91fa8e18e168abdc70b4dedcdc21a61582e0444b3474e4f88a9eda1a7b2e159d matches included SHA256SUMS. ZIP inspection shows six ARM64 native libraries; no APK signing block marker found. Included AAPT reports show RECORD_AUDIO and signature-protected internal receiver permission only, allowBackup=false, no INTERNET or debuggable flag. Package remains com.qwen.tts.android. Manifest reports not independently decoded from binary in this inspection. Native audit, signing verification, runtime model hash tests and permanent diary sync pending. No installation approved.
