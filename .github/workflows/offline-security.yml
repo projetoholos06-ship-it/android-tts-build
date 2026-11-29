@@ -18,3 +18,34 @@ jobs:
           path: model-candidate.json
           if-no-files-found: error
           retention-days: 2
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git clone https://github.com/Danmoreng/qwen3-tts-android.git source
+          git -C source checkout --detach 35738304b31c425cc08fb5405372fedfd6531b3b
+          git -C source submodule update --init --recursive
+          git -C source submodule status --recursive > native-revisions.txt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > ../dependencies-release.txt
+      - name: Query OSV for resolved Maven dependencies
+        run: python3 offline/audit_maven.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-evidence
+          path: |
+            native-revisions.txt
+            dependencies-release.txt
+            osv-report.json
+          retention-days: 2
