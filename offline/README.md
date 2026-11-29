@@ -1,0 +1,3 @@
+# Offline TTS prototype
+
+2026-11-29: Added separate manual workflow and source adaptation pinned to upstream 35738304b31c425cc08fb5405372fedfd6531b3b. Original workflow untouched. Adaptation removes INTERNET permission and download implementation, disables backup, adds local model and WAV pickers. Model files currently checked by exact size only; trusted SHA-256 and model revision still required. Debug signing only. Dependency inventory is not vulnerability audit. No private assets included. Compilation and runtime tests pending. Do not install or import private voice references before verification.
