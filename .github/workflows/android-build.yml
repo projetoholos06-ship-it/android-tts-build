@@ -1,0 +1,38 @@
+name: Android experimental APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Obtain public upstream source
+        run: |
+          git clone --recurse-submodules https://github.com/Danmoreng/qwen3-tts-android.git source
+          git -C source rev-parse HEAD
+          git -C source submodule status --recursive
+      - name: Disable Android backup
+        run: sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' source/app/src/main/AndroidManifest.xml
+      - name: Configure Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile experimental debug APK
+        working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug -Pqwen.openmp=false -Pqwen.vulkan=false -Pqwen.opencl=false
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS.txt
+      - name: Save APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-experimental-apk
+          path: |
+            source/app/build/outputs/apk/debug/app-debug.apk
+            source/app/build/outputs/apk/debug/SHA256SUMS.txt
+          retention-days: 2
+          if-no-files-found: error
