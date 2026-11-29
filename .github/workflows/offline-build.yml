@@ -1,0 +1,40 @@
+name: Offline engine prototype
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain pinned source
+        run: |
+          git clone https://github.com/Danmoreng/qwen3-tts-android.git source
+          git -C source checkout --detach 35738304b31c425cc08fb5405372fedfd6531b3b
+          git -C source submodule update --init --recursive
+          git -C source submodule status --recursive
+      - name: Apply offline adaptation
+        run: python3 offline/adapt.py
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and inventory dependencies
+        working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:dependencies --configuration debugRuntimeClasspath > dependencies.txt
+          ./gradlew --no-daemon :app:assembleDebug -Pqwen.openmp=false -Pqwen.vulkan=false -Pqwen.opencl=false
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-prototype
+          path: |
+            source/app/build/outputs/apk/debug/app-debug.apk
+            source/app/build/outputs/apk/debug/SHA256SUMS.txt
+            source/dependencies.txt
+          retention-days: 2
+          if-no-files-found: error
