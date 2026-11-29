@@ -173,5 +173,10 @@ replace('            val created = runCatching {','            var incompleteDir
 replace('val targetDir = File(voiceDir, voiceId).apply { mkdirs() }','val targetDir = File(voiceDir, voiceId).apply { mkdirs() }\n                    incompleteDir = targetDir')
 replace('            created.fold(','            runCatching { source.delete() }\n            created.fold(')
 replace('                    dao.insertVoice(voice)','                    try { dao.insertVoice(voice) } catch (e: Exception) {\n                        incompleteDir?.deleteRecursively()\n                        stopBusyTicker()\n                        _uiState.update { it.copy(busy = false, error = e.message) }\n                        return@fold\n                    }')
-replace('                onFailure = { throwable ->\n                    stopBusyTicker()','                onFailure = { throwable ->\n                    incompleteDir?.deleteRecursively()\n                    stopBusyTicker()')
+start = s.index('    private fun createVoiceFromFile(')
+end = s.index('    fun cancelVoiceRecording()', start)
+section = s[start:end]
+old = '                onFailure = { throwable ->\n                    stopBusyTicker()'
+assert section.count(old) == 1
+s = s[:start] + section.replace(old, '                onFailure = { throwable ->\n                    incompleteDir?.deleteRecursively()\n                    stopBusyTicker()') + s[end:]
 p.write_text(s)
