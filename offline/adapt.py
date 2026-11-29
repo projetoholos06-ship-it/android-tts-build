@@ -77,4 +77,57 @@ while depth:
     depth += (s[i]=="{")-(s[i]=="}")
     i+=1
 s=s[:start]+s[i:]
+# Reuse the existing voice creation pipeline with a local WAV source.
+replace('        val result = recorder.stop() ?: return\n        viewModelScope.launch {','''        val result = recorder.stop() ?: return
+        createVoiceFromFile(name, result.file, result.durationMillis)
+    }
+
+    fun importVoice(uri: Uri, name: String) {
+        if (_uiState.value.busy || recorderState.value.isRecording) return
+        viewModelScope.launch {
+            startBusy(status = "Importing WAV")
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val file = File.createTempFile("import-", ".wav", voiceDir.apply { mkdirs() })
+                    try {
+                        getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                            file.outputStream().use { output ->
+                                val buffer = ByteArray(65536)
+                                var total = 0L
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    total += n
+                                    require(total <= 20_000_000L) { "WAV too large" }
+                                    output.write(buffer, 0, n)
+                                }
+                            }
+                        } ?: error("Cannot read WAV")
+                        val header = ByteArray(12)
+                        file.inputStream().use { require(it.read(header) == 12) }
+                        require(String(header, 0, 4) == "RIFF" && String(header, 8, 4) == "WAVE") { "Invalid WAV" }
+                        file
+                    } catch (e: Exception) { file.delete(); throw e }
+                }
+            }
+            stopBusyTicker()
+            _uiState.update { it.copy(busy = false, error = result.exceptionOrNull()?.message) }
+            result.getOrNull()?.let { createVoiceFromFile(name, it, 0L) }
+        }
+    }
+
+    private fun createVoiceFromFile(name: String, source: File, duration: Long) {
+        val trimmedName = name.trim().ifBlank { "Voice ${voices.value.size + 1}" }
+        viewModelScope.launch {''')
+replace('result.file.copyTo(reference, overwrite = true)','source.copyTo(reference, overwrite = true)')
+replace('runCatching { result.file.delete() }','runCatching { source.delete() }')
+replace('durationMillis = result.durationMillis','durationMillis = duration')
+replace('    var voiceName by remember { mutableStateOf("") }','''    var voiceName by remember { mutableStateOf("") }
+    val wavPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importVoice(uri, voiceName)
+    }''')
+replace('                if (recorderState.isRecording) {\n                    LinearProgressIndicator','''                OutlinedButton(onClick = { wavPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                    enabled = !state.busy && !recorderState.isRecording && state.modelReady) { Text("Import WAV") }
+                if (recorderState.isRecording) {
+                    LinearProgressIndicator''')
 p.write_text(s)
