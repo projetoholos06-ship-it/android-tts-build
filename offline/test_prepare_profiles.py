@@ -28,7 +28,7 @@ class PrepareProfilesTests(unittest.TestCase):
             for style in STYLES:
                 with wave.open(str(source/("Almiah_"+style+".wav")),"wb") as w:
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
-                    w.writeframes(b"\\x00\\x00"*24000)
+                    w.writeframes(bytes(48000))
             result=prepare(source,root/"ready")
             self.assertEqual([r["output_name"] for r in result],[s+".wav" for s in STYLES])
             self.assertTrue(all(r["source_sha256"]==r["output_sha256"] for r in result))
