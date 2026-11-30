@@ -22,4 +22,18 @@ class PrepareProfilesTests(unittest.TestCase):
             root=Path(td); source=root/"source"; source.mkdir(); dest=root/"dest"; dest.mkdir()
             with self.assertRaises(ValueError): prepare(source,dest)
 
+    def test_official_drive_names_and_ambiguity_guard(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td); source=root/"source"; source.mkdir()
+            for style in STYLES:
+                with wave.open(str(source/("Almiah_"+style+".wav")),"wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+                    w.writeframes(b"\\x00\\x00"*24000)
+            result=prepare(source,root/"ready")
+            self.assertEqual([r["output_name"] for r in result],[s+".wav" for s in STYLES])
+            self.assertTrue(all(r["source_sha256"]==r["output_sha256"] for r in result))
+            (source/"natural.wav").write_bytes(b"ambiguous")
+            with self.assertRaises(ValueError):
+                prepare(source,root/"ambiguous")
+
 if __name__=="__main__": unittest.main()
