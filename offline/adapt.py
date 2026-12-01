@@ -298,3 +298,73 @@ fun QwenTtsTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Gold, content = content)
 }
 ''')
+
+
+# R5 consolidated: preserve explicit names and expose reference comparison.
+replace('    val selectedVoiceId: String? = null,','    val selectedVoiceId: String? = null,\n    val useDirectWav: Boolean = false,')
+replace('    fun selectVoice(voiceId: String?) {','''    fun setDirectWav(value: Boolean) {
+        if (!_uiState.value.busy) _uiState.update { it.copy(useDirectWav = value) }
+    }
+
+    fun renameVoice(voiceId: String, name: String) {
+        if (_uiState.value.busy || name.isBlank()) return
+        viewModelScope.launch {
+            val result = runCatching { dao.renameVoice(voiceId, name.trim()) }
+            _uiState.update { it.copy(snackbarMessage = if (result.isSuccess) "Nome atualizado" else "Falha ao renomear") }
+        }
+    }
+
+    fun selectVoice(voiceId: String?) {''')
+replace('                            speakerEmbeddingPath = selectedVoice?.speakerEmbeddingPath,','''                            referenceWav = if (_uiState.value.useDirectWav) selectedVoice.referenceWavPath else null,
+                            speakerEmbeddingPath = if (_uiState.value.useDirectWav) null else selectedVoice.speakerEmbeddingPath,''')
+replace('name = makeUniqueVoiceName(trimmedName),','name = trimmedName,')
+replace('        if (uri != null) viewModel.importVoice(uri, voiceName)','        if (uri != null) viewModel.importVoice(uri, voiceName)')
+replace('    var voiceName by remember { mutableStateOf("") }','    var voiceName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }')
+replace('            if ((state.busy && !state.downloading) || state.sampleCount > 0) {','''            androidx.compose.material3.FilterChip(
+                selected = state.useDirectWav,
+                enabled = !state.busy,
+                onClick = { viewModel.setDirectWav(!state.useDirectWav) },
+                label = { Text(if (state.useDirectWav) "Teste: WAV direto" else "Teste: perfil vocal") }
+            )
+            if ((state.busy && !state.downloading) || state.sampleCount > 0) {''')
+# Rename without changing the profile ID or its files.
+replace('    val context = LocalContext.current\n    var voiceName','''    val context = LocalContext.current
+    var renameId by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    if (renameId != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { renameId = null },
+            title = { Text("Renomear referência") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true) },
+            confirmButton = { Button(enabled = renameText.isNotBlank(), onClick = {
+                renameId?.let { viewModel.renameVoice(it, renameText) }; renameId = null
+            }) { Text("Salvar nome") } },
+            dismissButton = { OutlinedButton(onClick = { renameId = null }) { Text("Cancelar") } }
+        )
+    }
+    var voiceName''')
+# Add separate rename actions within the existing voice screen, preserving its rows.
+start = s.index('private fun VoicesScreen')
+end = s.index('private fun HistoryScreen',start)
+section = s[start:end]
+anchor = '    Column(\n        modifier = Modifier'
+assert section.count(anchor)==1
+section = section.replace(anchor,anchor,1)
+anchor = '        ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {'
+idx=section.index(anchor)
+section=section[:idx]+'''        voices.forEach { voice ->
+            OutlinedButton(enabled = !state.busy, onClick = { renameId = voice.voiceId; renameText = voice.name }) {
+                Text("Renomear: " + voice.name)
+            }
+        }
+'''+section[idx:]
+s=s[:start]+section+s[end:]
+p.write_text(s)
+dao_path=root/"java/com/qwen/tts/android/data/db/QwenDao.kt"
+d=dao_path.read_text()
+anchor='    @Insert\n    suspend fun insertVoice(voice: VoiceProfileEntity)'
+assert d.count(anchor)==1
+dao_path.write_text(d.replace(anchor,'''    @Query("UPDATE voice_profiles SET name = :name WHERE voiceId = :voiceId")
+    suspend fun renameVoice(voiceId: String, name: String): Int
+
+'''+anchor))
