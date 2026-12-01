@@ -1,6 +1,9 @@
 name: Offline release candidate
 on:
   workflow_dispatch:
+  push:
+    branches: [release4-integracao]
+    paths: ['offline/release4-build.trigger']
 permissions:
   contents: read
 jobs:
@@ -19,6 +22,7 @@ jobs:
           git -C source submodule status --recursive
       - name: Apply offline and release adaptations
         run: |
+          python3 -m py_compile offline/adapt.py offline/release.py offline/verify_models.py
           python3 offline/adapt.py
           python3 offline/release.py
           python3 offline/verify_models.py
@@ -42,6 +46,7 @@ jobs:
           "$AAPT" dump permissions output/*unsigned.apk > output/permissions.txt
           ! grep -q 'android.permission.INTERNET' output/permissions.txt
           ! grep -q 'application-debuggable' output/badging.txt
+          grep -q "package: name='com.qwen.tts.android' versionCode='4'" output/badging.txt
           "$AAPT" dump xmltree output/*unsigned.apk AndroidManifest.xml > output/manifest.txt
           ! grep -q 'PreviewActivity' output/manifest.txt
           cd output
