@@ -573,3 +573,20 @@ replace('            if (state.useIcl) {\n                OutlinedTextField','''
                 }
                 OutlinedTextField''')
 p.write_text(s)
+
+
+# Prevent stale transcript and playback when selecting/importing a different voice.
+replace('it.copy(selectedVoiceId = existing.voiceId, snackbarMessage = "Referência já importada: " + existing.name)', 'it.copy(selectedVoiceId = existing.voiceId, referenceTranscript = verifiedTranscript(existing), useIcl = false, snackbarMessage = "Referência já importada: " + existing.name)')
+replace('                            selectedVoiceId = voice.voiceId,\n                            status = "Voice created",','                            selectedVoiceId = voice.voiceId,\n                            referenceTranscript = "", useIcl = false,\n                            status = "Voice created",')
+replace('            cancelRequested = false\n            _uiState.update', '            stopAudio()\n            generatedAudio = null\n            cancelRequested = false\n            _uiState.update')
+replace('                            val transcript = _uiState.value.referenceTranscript.trim()','''                            val transcript = _uiState.value.referenceTranscript.trim()
+                            val original = File(selectedVoice.referenceWavPath)
+                            if (original.isFile && original.length() == 1061806L &&
+                                sha256(original.readBytes()) == "cecf19b28b6f1698c93a46079c95f6979b44b8cdf81d274be37c6f58d0636cf4") {
+                                require(transcript == verifiedTranscript(selectedVoice).trim() && transcript.isNotEmpty()) {
+                                    "Associe o TXT original verificado da Conversacional."
+                                }
+                            }''')
+replace('    fun deleteVoice(voice: VoiceProfileEntity) {\n        viewModelScope.launch','    fun deleteVoice(voice: VoiceProfileEntity) {\n        if (_uiState.value.busy) return\n        viewModelScope.launch')
+replace('    fun playGeneration(generationId: Long) {\n        if','    fun playGeneration(generationId: Long) {\n        if (_uiState.value.busy) return\n        if')
+p.write_text(s)
