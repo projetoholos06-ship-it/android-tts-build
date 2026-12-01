@@ -1,1 +1,1 @@
-R5 candidate: Gold UI and manual playback, no private assets, standard public runner, unsigned APK only.
+R5 consolidated candidate — ICL, exact private transcript association, native cooperative cancellation, Gold rings. Static literal anchor simulation: 65 applied, zero conflicts. Standard public runner; unsigned APK only; no private assets.
