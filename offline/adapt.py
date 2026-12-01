@@ -180,3 +180,43 @@ old = '                onFailure = { throwable ->\n                    stopBusyT
 assert section.count(old) == 1
 s = s[:start] + section.replace(old, '                onFailure = { throwable ->\n                    incompleteDir?.deleteRecursively()\n                    stopBusyTicker()') + s[end:]
 p.write_text(s)
+
+
+# Release 4: require a real voice and reuse the existing PCM WAV writer.
+replace('            val estimate = estimateSynthesisMillis(text)', '''            if (selectedVoice == null || !File(selectedVoice.speakerEmbeddingPath).isFile || File(selectedVoice.speakerEmbeddingPath).length() == 0L) {
+                _uiState.update { it.copy(error = "Selecione uma referência vocal válida da Almiah. A voz padrão não será utilizada.") }
+                return@launch
+            }
+            val estimate = estimateSynthesisMillis(text)''')
+replace('    fun suggestedExportFileName(generation: GenerationEntity): String {', '''    fun exportCurrentWav(uri: Uri) {
+        if (_uiState.value.busy) return
+        val samples = generatedAudio ?: return
+        val rate = _uiState.value.sampleRate
+        if (rate <= 0 || samples.isEmpty()) return
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use {
+                        writeWav(it, samples, rate)
+                    } ?: error("Não foi possível abrir o destino")
+                }
+            }
+            _uiState.update { it.copy(snackbarMessage = if (result.isSuccess) "WAV salvo" else "Falha ao exportar: " + result.exceptionOrNull()?.message) }
+        }
+    }
+
+    fun suggestedExportFileName(generation: GenerationEntity): String {''')
+replace('    var showVoicePicker by remember { mutableStateOf(false) }', '''    var showVoicePicker by remember { mutableStateOf(false) }
+    val exportCurrent = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+        if (uri != null) viewModel.exportCurrentWav(uri)
+    }''')
+replace('            Text("Text to speech", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)', '''            Text("Almiah Studio", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text("HOLOS · DIREÇÃO PARA DENTRO", style = MaterialTheme.typography.labelMedium)
+            if (state.selectedVoiceId == null) Text("Escolha a matriz Oficial ou uma interpretação importada.")
+            if (state.sampleCount > 0 && !state.busy) {
+                OutlinedButton(onClick = { exportCurrent.launch("Almiah-" + System.currentTimeMillis() + ".wav") },
+                    modifier = Modifier.fillMaxWidth()) { Text("Salvar áudio WAV") }
+            }''')
+replace('enabled = state.modelReady && state.text.isNotBlank() && !state.busy,', 'enabled = state.modelReady && state.text.isNotBlank() && !state.busy && voices.any { it.voiceId == state.selectedVoiceId },')
+replace('Text(if (state.busy && !state.downloading) "Generating..." else "Generate")','Text(if (state.busy && !state.downloading) "Gerando..." else "Gerar narração")')
+p.write_text(s)
