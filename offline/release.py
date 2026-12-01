@@ -45,5 +45,5 @@ s = p.read_text()
 assert s.count('versionCode = 1') == 1
 assert s.count('versionName = "0.1.0"') == 1
 assert 'applicationId = "com.qwen.tts.android"' in s
-s = s.replace('versionCode = 1', 'versionCode = 4').replace('versionName = "0.1.0"', 'versionName = "0.4.0"')
+s = s.replace('versionCode = 1', 'versionCode = 5').replace('versionName = "0.1.0"', 'versionName = "0.5.0"')
 p.write_text(s)
