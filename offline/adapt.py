@@ -590,3 +590,79 @@ replace('                            val transcript = _uiState.value.referenceTr
 replace('    fun deleteVoice(voice: VoiceProfileEntity) {\n        viewModelScope.launch','    fun deleteVoice(voice: VoiceProfileEntity) {\n        if (_uiState.value.busy) return\n        viewModelScope.launch')
 replace('    fun playGeneration(generationId: Long) {\n        if','    fun playGeneration(generationId: Long) {\n        if (_uiState.value.busy) return\n        if')
 p.write_text(s)
+
+
+# R6: persist the production workspace; do not change the approved ICL model or sampling.
+replace('    private val recorder = VoiceRecorder()', '''    private val recorder = VoiceRecorder()
+    private val session = application.getSharedPreferences("almiah_session", android.content.Context.MODE_PRIVATE)''')
+replace('            modelReady = isModelReady(QwenModel.defaultVariant),','''            text = session.getString("draft", "").orEmpty(),
+            selectedLanguageId = session.getInt("language", 2071),
+            modelReady = isModelReady(QwenModel.defaultVariant),''')
+replace('        refreshModelState()\n    }\n\n    fun updateText', '''        refreshModelState()
+        viewModelScope.launch {
+            dao.observeVoices().collect { list ->
+                if (!_uiState.value.busy && _uiState.value.selectedVoiceId == null) {
+                    val saved = list.firstOrNull { it.voiceId == session.getString("voice", null) }
+                    if (saved != null) {
+                        selectVoice(saved.voiceId)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            val last = withContext(Dispatchers.IO) {
+                val id = session.getLong("last_generation", -1L)
+                if (id >= 0) dao.getGeneration(id) else null
+            }
+            if (last != null && !_uiState.value.busy && generatedAudio == null) {
+                val wav = runCatching { withContext(Dispatchers.IO) { readWav(last.wavPath) } }.getOrNull()
+                if (wav != null && !_uiState.value.busy && generatedAudio == null) {
+                    generatedAudio = wav.samples
+                    _uiState.update { it.copy(sampleRate = wav.sampleRate, sampleCount = wav.samples.size,
+                        synthesisMillis = last.synthesisMillis, status = "Última narração recuperada") }
+                }
+            }
+        }
+    }
+
+    fun updateText''')
+replace('    fun updateText(value: String) {\n        _uiState.update', '    fun updateText(value: String) {\n        session.edit().putString("draft", value).apply()\n        _uiState.update')
+replace('    fun updateLanguage(languageId: Int) {\n        if (_uiState.value.busy) return','    fun updateLanguage(languageId: Int) {\n        if (_uiState.value.busy) return\n        session.edit().putInt("language", languageId).apply()')
+replace('    fun setIcl(value: Boolean) {\n        if (!_uiState.value.busy) _uiState.update { it.copy(useIcl = value) }\n    }','''    fun setIcl(value: Boolean) {
+        if (_uiState.value.busy) return
+        session.edit().putBoolean("icl", value).apply()
+        _uiState.update { it.copy(useIcl = value) }
+    }''')
+replace('        _uiState.update { it.copy(selectedVoiceId = voiceId, referenceTranscript = voices.value.firstOrNull { v -> v.voiceId == voiceId }?.let { v -> verifiedTranscript(v) }.orEmpty(), useIcl = false) }','''        val profile = voices.value.firstOrNull { it.voiceId == voiceId }
+        val transcript = profile?.let { verifiedTranscript(it) }.orEmpty()
+        val restoreIcl = voiceId != null && voiceId == session.getString("voice", null) &&
+            session.getBoolean("icl", false) && transcript.isNotEmpty()
+        session.edit().putString("voice", voiceId).putBoolean("icl", restoreIcl).apply()
+        _uiState.update { it.copy(selectedVoiceId = voiceId, referenceTranscript = transcript, useIcl = restoreIcl) }''')
+replace('            dao.insertGeneration(\n                GenerationEntity(', '            val savedGenerationId = dao.insertGeneration(\n                GenerationEntity(')
+replace('                    synthesisMillis = synthesisMillis,\n                ),\n            )\n        }\n    }','                    synthesisMillis = synthesisMillis,\n                ),\n            )\n            session.edit().putLong("last_generation", savedGenerationId).apply()\n        }\n    }')
+# Only rename the exact approved reference; leave all other profiles untouched.
+replace('    fun renameVoice(voiceId: String, name: String) {','''    fun renameVerifiedConversational() {
+        if (_uiState.value.busy) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                dao.observeVoices().first().forEach { v ->
+                    val ref = File(v.referenceWavPath)
+                    if (v.name in listOf("Voice 7", "Almiah 7") && ref.isFile && ref.length() == 1061806L &&
+                        sha256(ref.readBytes()) == "cecf19b28b6f1698c93a46079c95f6979b44b8cdf81d274be37c6f58d0636cf4") {
+                        dao.renameVoice(v.voiceId, "Almiah Conversacional")
+                    }
+                }
+            }
+        }
+    }
+
+    fun renameVoice(voiceId: String, name: String) {''')
+# Use fully qualified flow import for collection and first.
+s=s.replace("import kotlinx.coroutines.flow.MutableStateFlow", "import kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.first\nimport kotlinx.coroutines.flow.collect")
+replace('        refreshModelState()\n        viewModelScope.launch {','        refreshModelState()\n        renameVerifiedConversational()\n        viewModelScope.launch {')
+# Avoid automatic official selection before restoration has read the profile.
+replace('        if (!state.busy && state.selectedVoiceId == null) {','        if (!state.busy && state.selectedVoiceId == null && voices.isNotEmpty()) {')
+# Recover earlier R5 history even when no last_generation preference exists.
+replace('                if (id >= 0) dao.getGeneration(id) else null','                if (id >= 0) dao.getGeneration(id) ?: dao.observeGenerations().first().firstOrNull() else dao.observeGenerations().first().firstOrNull()')
+p.write_text(s)
