@@ -248,7 +248,7 @@ replace('                            text = text,\n                            s
 replace('    fun synthesize() {','''    private fun holosPronunciation(text: String): String {
         val words = mapOf("Holos" to "Ólos", "Almiah" to "Almía", "este" to "êste")
         return words.entries.fold(text) { value, entry ->
-            Regex("\\b" + Regex.escape(entry.key) + "\\b", RegexOption.IGNORE_CASE).replace(value) { entry.value }
+            Regex("\\\\b" + Regex.escape(entry.key) + "\\\\b", RegexOption.IGNORE_CASE).replace(value) { entry.value }
         }
     }
 
