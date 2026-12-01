@@ -504,3 +504,72 @@ replace('            Text("◯ ◯ ◯", color = MaterialTheme.colorScheme.prima
                 }
             }''')
 p.write_text(s)
+
+
+# Private transcript import: exact known reference and transcript byte hashes.
+replace('    fun setIcl(value: Boolean) {','''    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    private fun verifiedTranscript(voice: VoiceProfileEntity): String {
+        val wav = File(voice.referenceWavPath)
+        val txt = File(wav.parentFile, "holos-reference.txt")
+        if (!wav.isFile || wav.length() != 1061806L || !txt.isFile || txt.length() != 270L) return ""
+        return runCatching {
+            if (sha256(wav.readBytes()) != "cecf19b28b6f1698c93a46079c95f6979b44b8cdf81d274be37c6f58d0636cf4" ||
+                sha256(txt.readBytes()) != "0588a649cbb339081e37ecf2288e4abb4a56f8ea63976561d722612d6b87a0d8") "" else txt.readText(Charsets.UTF_8)
+        }.getOrDefault("")
+    }
+
+    fun importReferenceTranscript(uri: Uri) {
+        if (_uiState.value.busy) return
+        val voice = voices.value.firstOrNull { it.voiceId == _uiState.value.selectedVoiceId } ?: return
+        viewModelScope.launch {
+            startBusy(status = "Verificando transcrição")
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val wav = File(voice.referenceWavPath)
+                    require(wav.isFile && wav.length() == 1061806L &&
+                        sha256(wav.readBytes()) == "cecf19b28b6f1698c93a46079c95f6979b44b8cdf81d274be37c6f58d0636cf4") { "Selecione a referência Conversacional original." }
+                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(512)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            require(out.size() + n <= 270) { "Transcrição diferente da original." }
+                            out.write(buffer, 0, n)
+                        }
+                        out.toByteArray()
+                    } ?: error("Não foi possível ler o TXT")
+                    require(sha256(bytes) == "0588a649cbb339081e37ecf2288e4abb4a56f8ea63976561d722612d6b87a0d8") { "Transcrição diferente da original." }
+                    val target = File(wav.parentFile, "holos-reference.txt")
+                    val temp = File.createTempFile("holos-txt-", ".tmp", wav.parentFile)
+                    try {
+                        temp.writeBytes(bytes)
+                        java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                    } finally { temp.delete() }
+                    bytes.toString(Charsets.UTF_8)
+                }
+            }
+            stopBusyTicker()
+            _uiState.update { it.copy(busy = false,
+                referenceTranscript = result.getOrDefault(it.referenceTranscript),
+                status = if (result.isSuccess) "Transcrição verificada e associada" else "Transcrição não associada",
+                error = result.exceptionOrNull()?.message) }
+        }
+    }
+
+    fun setIcl(value: Boolean) {''')
+replace('it.copy(selectedVoiceId = voiceId, referenceTranscript = "", useIcl = false) }','it.copy(selectedVoiceId = voiceId, referenceTranscript = voices.value.firstOrNull { v -> v.voiceId == voiceId }?.let { v -> verifiedTranscript(v) }.orEmpty(), useIcl = false) }')
+replace('    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current','''    val transcriptPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importReferenceTranscript(uri)
+    }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current''')
+replace('            if (state.useIcl) {\n                OutlinedTextField','''            if (state.useIcl) {
+                OutlinedButton(enabled = !state.busy, onClick = { transcriptPicker.launch(arrayOf("text/plain", "application/octet-stream")) }) {
+                    Text("Associar TXT original da Conversacional")
+                }
+                OutlinedTextField''')
+p.write_text(s)
