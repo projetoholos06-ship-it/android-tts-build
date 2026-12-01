@@ -238,3 +238,63 @@ replace('                        val duration = validateReferenceWav(file)\n    
 replace('result.getOrNull()?.let { createVoiceFromFile(name, it.first, it.second) }','result.getOrNull()?.let { createVoiceFromFile(name, it.first, it.second) }')
 replace('    fun selectVoice(voiceId: String?) {\n        _uiState.update', '    fun selectVoice(voiceId: String?) {\n        if (_uiState.value.busy) return\n        _uiState.update')
 p.write_text(s)
+
+
+# R5: keep R4 audio writer and model; change only presentation and text input.
+replace('val text: String = "Hello World from Qwen3 TTS running on Android on-device!"','val text: String = ""')
+replace('                    playAudio()\n                },\n                onFailure = { throwable ->','                    // Playback is deliberately user initiated.\n                },\n                onFailure = { throwable ->')
+replace('                            text = text,\n                            speakerEmbeddingPath', '''                            text = holosPronunciation(text),
+                            speakerEmbeddingPath''')
+replace('    fun synthesize() {','''    private fun holosPronunciation(text: String): String {
+        val words = mapOf("Holos" to "Ólos", "Almiah" to "Almía", "este" to "êste")
+        return words.entries.fold(text) { value, entry ->
+            Regex("\\b" + Regex.escape(entry.key) + "\\b", RegexOption.IGNORE_CASE).replace(value) { entry.value }
+        }
+    }
+
+    fun synthesize() {''')
+replace('    val selectedVoiceName = voices.firstOrNull { it.voiceId == state.selectedVoiceId }?.name ?: "Default Voice"', '''    val selectedVoiceName = voices.firstOrNull { it.voiceId == state.selectedVoiceId }?.name ?: "Selecione uma voz"
+    LaunchedEffect(voices, state.selectedVoiceId, state.busy) {
+        if (!state.busy && state.selectedVoiceId == null) {
+            voices.firstOrNull { it.name.trim().equals("Almiah oficial", ignoreCase = true) &&
+                File(it.speakerEmbeddingPath).let { f -> f.isFile && f.length() > 0L } }
+                ?.let { viewModel.selectVoice(it.voiceId) }
+        }
+    }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current''')
+replace('                .padding(bottom = 88.dp),','                .padding(bottom = 16.dp),')
+start = s.index('        Surface(\n            tonalElevation = 4.dp,', s.index('private fun StudioScreen'))
+end = s.index('\n    }\n}\n',start)
+button = s[start:end]
+assert 'onClick = viewModel::synthesize' in button
+button = button.replace('onClick = viewModel::synthesize','onClick = { focus.clearFocus(); keyboard?.hide(); viewModel.synthesize() }').replace('.align(Alignment.BottomCenter)\n                ','')
+s = s[:start] + s[end:]
+anchor = '            if ((state.busy && !state.downloading) || state.sampleCount > 0) {'
+replace(anchor, button + '\n' + anchor)
+replace('            Text("HOLOS · DIREÇÃO PARA DENTRO", style = MaterialTheme.typography.labelMedium)', '''            Text("◯ ◯ ◯", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineMedium)
+            Text("HOLOS · DIREÇÃO PARA DENTRO", style = MaterialTheme.typography.labelMedium)''')
+# Translate exact UI literals without touching model identifiers or data.
+for old,new in {"Text":"Sua mensagem","Voice":"Voz","Studio":"Estúdio","Voices":"Vozes","History":"Histórico","Settings":"Configurações","Choose voice":"Escolher interpretação","New Voice":"Nova referência","Name":"Nome","Import WAV":"Importar WAV","Record":"Gravar","Cancel":"Cancelar","Stop & Create":"Parar e cadastrar","Stop":"Parar","Play":"Reproduzir","Language":"Idioma","Default Voice":"Sem referência","Use the built-in speaker":"Selecione uma referência Almiah","Use":"Usar","Active":"Ativa","Delete":"Excluir","Speech ready":"Áudio pronto","Synthesizing speech":"Gerando narração","Generating speech codes":"Processando fala","Export complete":"Exportação concluída","Exported WAV":"WAV exportado","No generated audio yet.":"Nenhum áudio gerado.","Model ready":"Modelo pronto","Model not downloaded":"Modelo não importado","Loading native model":"Carregando modelo","Import local models":"Importar modelos locais"}.items():
+    s = s.replace('"'+old+'"','"'+new+'"')
+s=s.replace('minLines = 6,','minLines = 4,')
+p.write_text(s)
+theme = root/"java/com/qwen/tts/android/ui/theme/Theme.kt"
+theme.write_text('''package com.qwen.tts.android.ui.theme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+private val Gold = lightColorScheme(
+    primary = Color(0xFF80643B), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE8D9BA), onPrimaryContainer = Color(0xFF49351D),
+    secondary = Color(0xFF826C47), background = Color(0xFFFAF6ED),
+    onBackground = Color(0xFF49351D), surface = Color(0xFFFFFBF3),
+    onSurface = Color(0xFF49351D), surfaceVariant = Color(0xFFECE2D0),
+    onSurfaceVariant = Color(0xFF66543A), outline = Color(0xFFB39B72)
+)
+@Composable
+fun QwenTtsTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = Gold, content = content)
+}
+''')
