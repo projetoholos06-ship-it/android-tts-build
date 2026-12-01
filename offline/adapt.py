@@ -425,3 +425,82 @@ e=e.replace(anchor,'''    fun extractIclPrompt(referenceWav: String, referenceTe
 
 '''+anchor)
 engine_path.write_text(e)
+
+
+# Cancellation: use the existing native frame callback without switching vocoders.
+native_root=Path("source/external/qwen3-tts.cpp/src")
+def patch_file(path, old, new):
+    data=path.read_text()
+    assert data.count(old)==1, (str(path),old)
+    path.write_text(data.replace(old,new))
+patch_file(native_root/"qwen3_tts.h", "#include <optional>", "#include <optional>\n#include <atomic>")
+patch_file(native_root/"qwen3_tts.h", "    void set_progress_callback(tts_progress_callback_t callback);", """    void set_progress_callback(tts_progress_callback_t callback);
+    void set_cancel_requested(bool value) { cancel_requested_.store(value); }
+    bool cancel_requested() const { return cancel_requested_.load(); }""")
+patch_file(native_root/"qwen3_tts.h", "    tts_progress_callback_t progress_callback_;", "    tts_progress_callback_t progress_callback_;\n    std::atomic<bool> cancel_requested_{false};")
+patch_file(native_root/"pipeline/pipeline_synthesize.cpp", "    const bool wants_progress = (bool) self.progress_callback_;", "    const bool wants_progress = true;")
+patch_file(native_root/"pipeline/pipeline_synthesize.cpp", "            if (self.progress_callback_) {", """            if (self.cancel_requested()) {
+                stream_error = "Cancelled by user";
+                return false;
+            }
+            if (self.progress_callback_) {""")
+patch_file(native_root/"qwen3_tts_c.h", "QWEN3_TTS_API void qwen3_tts_set_progress_callback(", "QWEN3_TTS_API void holos_set_cancel(qwen3_tts_context_t* ctx, int32_t value);\n\nQWEN3_TTS_API void qwen3_tts_set_progress_callback(")
+patch_file(native_root/"qwen3_tts_c.cpp", "void qwen3_tts_set_progress_callback(", """void holos_set_cancel(qwen3_tts_context_t* ctx, int32_t value) {
+    if (ctx) ctx->tts.set_cancel_requested(value != 0);
+}
+
+void qwen3_tts_set_progress_callback(""")
+patch_file(native_root/"qwen3_tts_jni.cpp", 'extern "C" {', '''extern "C" {
+JNIEXPORT void JNICALL Java_com_qwen_tts_studio_engine_QwenEngine_nativeSetCancel(
+    JNIEnv*, jobject, jlong ctx_ptr, jboolean value) {
+    holos_set_cancel(reinterpret_cast<qwen3_tts_context_t*>(ctx_ptr), value == JNI_TRUE ? 1 : 0);
+}
+''')
+patch_file(engine_path, "    fun getLastError(): String? = nativeGetLastError(nativePtr)", """    fun setCancel(value: Boolean) = nativeSetCancel(nativePtr, value)
+    private external fun nativeSetCancel(ptr: Long, value: Boolean)
+    fun getLastError(): String? = nativeGetLastError(nativePtr)""")
+replace('    val useIcl: Boolean = false,','    val useIcl: Boolean = false,\n    val synthesizing: Boolean = false,\n    val cancelling: Boolean = false,')
+replace('    private fun holosPronunciation(text: String): String {','''    @Volatile private var cancelRequested = false
+    fun cancelSynthesis() {
+        if (!_uiState.value.synthesizing) return
+        cancelRequested = true
+        _uiState.update { it.copy(cancelling = true, status = "Cancelando com segurança...") }
+        engine?.setCancel(true)
+    }
+
+    private fun holosPronunciation(text: String): String {''')
+replace('            val estimate = estimateSynthesisMillis(text)', '''            cancelRequested = false
+            _uiState.update { it.copy(synthesizing = true, cancelling = false) }
+            val estimate = estimateSynthesisMillis(text)''')
+replace('                    native.setProgressCallback { frames, maxTokens ->','''                    native.setCancel(false)
+                    if (cancelRequested) native.setCancel(true)
+                    native.setProgressCallback { frames, maxTokens ->''')
+replace('                        if (_uiState.value.useIcl) {','''                        check(!cancelRequested) { "Cancelado" }
+                        if (_uiState.value.useIcl) {''')
+replace('                                native.synthesizeWithIclPrompt(holosPronunciation(text), prompt.absolutePath,','''                                check(!cancelRequested) { "Cancelado" }
+                                native.synthesizeWithIclPrompt(holosPronunciation(text), prompt.absolutePath,''')
+replace('            result.fold(\n                onSuccess = { nativeResult ->','''            _uiState.update { it.copy(synthesizing = false, cancelling = false) }
+            if (cancelRequested) {
+                stopBusyTicker()
+                _uiState.update { it.copy(busy = false, status = "Geração cancelada", error = null) }
+                return@launch
+            }
+            result.fold(
+                onSuccess = { nativeResult ->''')
+replace('            if ((state.busy && !state.downloading) || state.sampleCount > 0) {','''            if (state.synthesizing) {
+                OutlinedButton(onClick = viewModel::cancelSynthesis, enabled = !state.cancelling,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (state.cancelling) "Cancelando..." else "Cancelar geração")
+                }
+            }
+            if ((state.busy && !state.downloading) || state.sampleCount > 0) {''')
+# Match the approved Gold three interlocking rings with Compose Canvas.
+replace('            Text("◯ ◯ ◯", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineMedium)', '''            androidx.compose.foundation.Canvas(modifier = Modifier.size(82.dp)) {
+                val r = size.width * 0.27f
+                for ((x,y) in listOf(0.37f to 0.37f, 0.63f to 0.37f, 0.50f to 0.63f)) {
+                    drawCircle(androidx.compose.ui.graphics.Color(0xFFAC9360), r,
+                        androidx.compose.ui.geometry.Offset(size.width*x, size.height*y),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()))
+                }
+            }''')
+p.write_text(s)
