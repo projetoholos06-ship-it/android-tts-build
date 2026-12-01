@@ -368,3 +368,60 @@ dao_path.write_text(d.replace(anchor,'''    @Query("UPDATE voice_profiles SET na
     suspend fun renameVoice(voiceId: String, name: String): Int
 
 '''+anchor))
+
+
+# Experimental ICL: user supplies the exact transcript of the selected reference.
+# No private reference or transcript is embedded in this public repository.
+replace('    val useDirectWav: Boolean = false,','    val useDirectWav: Boolean = false,\n    val useIcl: Boolean = false,\n    val referenceTranscript: String = "",')
+replace('    fun setDirectWav(value: Boolean) {','''    fun setIcl(value: Boolean) {
+        if (!_uiState.value.busy) _uiState.update { it.copy(useIcl = value) }
+    }
+    fun setReferenceTranscript(value: String) {
+        if (!_uiState.value.busy) _uiState.update { it.copy(referenceTranscript = value) }
+    }
+
+    fun setDirectWav(value: Boolean) {''')
+replace('it.copy(selectedVoiceId = voiceId) }','it.copy(selectedVoiceId = voiceId, referenceTranscript = "", useIcl = false) }')
+replace('''                        native.synthesize(
+                            text = holosPronunciation(text),''','''                        if (_uiState.value.useIcl) {
+                            val transcript = _uiState.value.referenceTranscript.trim()
+                            require(transcript.isNotEmpty()) { "Informe a transcrição literal da referência selecionada." }
+                            val prompt = File.createTempFile("icl-", ".bin", getApplication<Application>().cacheDir)
+                            try {
+                                check(native.extractIclPrompt(selectedVoice.referenceWavPath, transcript, prompt.absolutePath)) {
+                                    native.getLastError() ?: "Não foi possível preparar ICL"
+                                }
+                                native.synthesizeWithIclPrompt(holosPronunciation(text), prompt.absolutePath,
+                                    QwenEngine.NativeParams(languageId = _uiState.value.selectedLanguageId))
+                            } finally { prompt.delete() }
+                        } else native.synthesize(
+                            text = holosPronunciation(text),''')
+replace('            androidx.compose.material3.FilterChip(\n                selected = state.useDirectWav,','''            androidx.compose.material3.FilterChip(
+                selected = state.useIcl, enabled = !state.busy,
+                onClick = { viewModel.setIcl(!state.useIcl) },
+                label = { Text("ICL: áudio + transcrição (experimental)") }
+            )
+            if (state.useIcl) {
+                OutlinedTextField(value = state.referenceTranscript, onValueChange = viewModel::setReferenceTranscript,
+                    enabled = !state.busy, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Transcrição literal da referência selecionada") }, minLines = 3)
+            }
+            androidx.compose.material3.FilterChip(
+                selected = state.useDirectWav,''')
+replace('                selected = state.useDirectWav,\n                enabled = !state.busy,','                selected = state.useDirectWav,\n                enabled = !state.busy && !state.useIcl,')
+p.write_text(s)
+engine_path=root/"java/com/qwen/tts/studio/engine/QwenEngine.kt"
+e=engine_path.read_text()
+anchor='    fun getLastError(): String? = nativeGetLastError(nativePtr)'
+assert e.count(anchor)==1
+e=e.replace(anchor,'''    fun extractIclPrompt(referenceWav: String, referenceText: String, outputPath: String): Boolean =
+        nativeExtractIclPrompt(nativePtr, referenceWav, referenceText, outputPath)
+
+    fun synthesizeWithIclPrompt(text: String, promptPath: String, params: NativeParams): NativeResult =
+        nativeSynthesizeWithIclPrompt(nativePtr, text, promptPath, params)
+
+    private external fun nativeExtractIclPrompt(ptr: Long, referenceWav: String, referenceText: String, outputPath: String): Boolean
+    private external fun nativeSynthesizeWithIclPrompt(ptr: Long, text: String, promptPath: String, params: NativeParams): NativeResult
+
+'''+anchor)
+engine_path.write_text(e)
