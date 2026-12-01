@@ -38,3 +38,12 @@ notices.write_text(
     "The selected GGUF repository identifies this model package as Apache-2.0." + nl * 2 +
     Path("offline/licenses/QWEN-APACHE-2.0.txt").read_text()
 )
+
+# R4 is an in-place update; retain applicationId and use a higher versionCode.
+p = Path("source/app/build.gradle.kts")
+s = p.read_text()
+assert s.count('versionCode = 1') == 1
+assert s.count('versionName = "0.1.0"') == 1
+assert 'applicationId = "com.qwen.tts.android"' in s
+s = s.replace('versionCode = 1', 'versionCode = 4').replace('versionName = "0.1.0"', 'versionName = "0.4.0"')
+p.write_text(s)
