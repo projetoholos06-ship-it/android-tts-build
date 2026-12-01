@@ -600,9 +600,9 @@ replace('            modelReady = isModelReady(QwenModel.defaultVariant),','''  
             modelReady = isModelReady(QwenModel.defaultVariant),''')
 replace('        refreshModelState()\n    }\n\n    fun updateText', '''        refreshModelState()
         viewModelScope.launch {
-            dao.observeVoices().collect { list ->
+            voices.collect { list ->
                 if (!_uiState.value.busy && _uiState.value.selectedVoiceId == null) {
-                    val saved = list.firstOrNull { it.voiceId == session.getString("voice", null) }
+                    val saved = list.firstOrNull { it.voiceId == session.getString("voice", null) } ?: list.firstOrNull { verifiedTranscript(it).isNotEmpty() }
                     if (saved != null) {
                         selectVoice(saved.voiceId)
                     }
@@ -635,8 +635,8 @@ replace('    fun setIcl(value: Boolean) {\n        if (!_uiState.value.busy) _ui
     }''')
 replace('        _uiState.update { it.copy(selectedVoiceId = voiceId, referenceTranscript = voices.value.firstOrNull { v -> v.voiceId == voiceId }?.let { v -> verifiedTranscript(v) }.orEmpty(), useIcl = false) }','''        val profile = voices.value.firstOrNull { it.voiceId == voiceId }
         val transcript = profile?.let { verifiedTranscript(it) }.orEmpty()
-        val restoreIcl = voiceId != null && voiceId == session.getString("voice", null) &&
-            session.getBoolean("icl", false) && transcript.isNotEmpty()
+        val restoreIcl = voiceId != null && (voiceId == session.getString("voice", null) || !session.contains("voice")) &&
+            session.getBoolean("icl", true) && transcript.isNotEmpty()
         session.edit().putString("voice", voiceId).putBoolean("icl", restoreIcl).apply()
         _uiState.update { it.copy(selectedVoiceId = voiceId, referenceTranscript = transcript, useIcl = restoreIcl) }''')
 replace('            dao.insertGeneration(\n                GenerationEntity(', '            val savedGenerationId = dao.insertGeneration(\n                GenerationEntity(')
@@ -662,7 +662,57 @@ replace('    fun renameVoice(voiceId: String, name: String) {','''    fun rename
 s=s.replace("import kotlinx.coroutines.flow.MutableStateFlow", "import kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.first\nimport kotlinx.coroutines.flow.collect")
 replace('        refreshModelState()\n        viewModelScope.launch {','        refreshModelState()\n        renameVerifiedConversational()\n        viewModelScope.launch {')
 # Avoid automatic official selection before restoration has read the profile.
-replace('        if (!state.busy && state.selectedVoiceId == null) {','        if (!state.busy && state.selectedVoiceId == null && voices.isNotEmpty()) {')
+replace('        if (!state.busy && state.selectedVoiceId == null) {','        if (!state.busy && state.selectedVoiceId == null && voices.isNotEmpty() && voices.none { it.name == "Almiah Conversacional" || it.name == "Voice 7" || it.name == "Almiah 7" }) {')
 # Recover earlier R5 history even when no last_generation preference exists.
 replace('                if (id >= 0) dao.getGeneration(id) else null','                if (id >= 0) dao.getGeneration(id) ?: dao.observeGenerations().first().firstOrNull() else dao.observeGenerations().first().firstOrNull()')
+p.write_text(s)
+
+
+# Optional short sentence blocks use the same ICL prompt and sampling; default off to preserve R5 behavior.
+replace('    val useIcl: Boolean = false,','    val useIcl: Boolean = false,\n    val sentenceBlocks: Boolean = false,')
+replace('    fun setIcl(value: Boolean) {','''    fun setSentenceBlocks(value: Boolean) {
+        if (!_uiState.value.busy) _uiState.update { it.copy(sentenceBlocks = value) }
+    }
+
+    fun setIcl(value: Boolean) {''')
+replace('                                native.synthesizeWithIclPrompt(holosPronunciation(text), prompt.absolutePath,\n                                    QwenEngine.NativeParams(languageId = _uiState.value.selectedLanguageId))','''                                val params = QwenEngine.NativeParams(languageId = _uiState.value.selectedLanguageId)
+                                if (!_uiState.value.sentenceBlocks) {
+                                    native.synthesizeWithIclPrompt(holosPronunciation(text), prompt.absolutePath, params)
+                                } else {
+                                    val iterator = java.text.BreakIterator.getSentenceInstance(java.util.Locale("pt", "BR"))
+                                    iterator.setText(text)
+                                    val chunks = mutableListOf<String>()
+                                    var begin = iterator.first()
+                                    var end = iterator.next()
+                                    while (end != java.text.BreakIterator.DONE) {
+                                        text.substring(begin, end).trim().takeIf { it.isNotEmpty() }?.let { chunks.add(it) }
+                                        begin = end
+                                        end = iterator.next()
+                                    }
+                                    require(chunks.isNotEmpty() && chunks.all { it.length <= 280 }) {
+                                        "Divida as frases extensas em períodos menores."
+                                    }
+                                    val parts = mutableListOf<FloatArray>()
+                                    var rate = 0
+                                    var totalMs = 0L
+                                    for (chunk in chunks) {
+                                        check(!cancelRequested) { "Cancelado" }
+                                        val part = native.synthesizeWithIclPrompt(holosPronunciation(chunk), prompt.absolutePath, params)
+                                        check(part.success && part.audio != null) { part.errorMsg ?: "Falha no bloco" }
+                                        check(rate == 0 || rate == part.sampleRate) { "Taxas incompatíveis" }
+                                        rate = part.sampleRate
+                                        totalMs += part.timeMs
+                                        if (parts.isNotEmpty()) parts.add(FloatArray((rate * 0.12).toInt()))
+                                        parts.add(part.audio!!)
+                                    }
+                                    val merged = FloatArray(parts.sumOf { it.size })
+                                    var offset = 0
+                                    for (part in parts) { part.copyInto(merged, offset); offset += part.size }
+                                    QwenEngine.NativeResult(merged, rate, true, null, totalMs)
+                                }''')
+replace('            if (state.useIcl) {\n                OutlinedButton','''            if (state.useIcl) {
+                androidx.compose.material3.FilterChip(selected = state.sentenceBlocks, enabled = !state.busy,
+                    onClick = { viewModel.setSentenceBlocks(!state.sentenceBlocks) },
+                    label = { Text("Dicção: frases curtas (opcional)") })
+                OutlinedButton''')
 p.write_text(s)
