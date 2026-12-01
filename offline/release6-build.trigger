@@ -1,0 +1,1 @@
+R6 candidate: restore workspace and verified ICL profile, optional short sentence mode; preserve model, reference, sampling, R5 branch and signed installation. Public standard runner, no private assets.
