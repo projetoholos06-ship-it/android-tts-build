@@ -220,3 +220,21 @@ replace('            Text("Text to speech", style = MaterialTheme.typography.hea
 replace('enabled = state.modelReady && state.text.isNotBlank() && !state.busy,', 'enabled = state.modelReady && state.text.isNotBlank() && !state.busy && voices.any { it.voiceId == state.selectedVoiceId },')
 replace('Text(if (state.busy && !state.downloading) "Generating..." else "Generate")','Text(if (state.busy && !state.downloading) "Gerando..." else "Gerar narração")')
 p.write_text(s)
+
+# Deduplicate references by bytes, not display name; never overwrite existing profiles.
+replace('                        val duration = validateReferenceWav(file)\n                        Pair(file, duration)', '''                        val duration = validateReferenceWav(file)
+                        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                        val existing = voices.value.firstOrNull { voice ->
+                            val ref = File(voice.referenceWavPath)
+                            ref.isFile && ref.length() == file.length() &&
+                                java.security.MessageDigest.getInstance("SHA-256").digest(ref.readBytes()).contentEquals(digest) &&
+                                File(voice.speakerEmbeddingPath).let { it.isFile && it.length() > 0L }
+                        }
+                        if (existing != null) {
+                            file.delete()
+                            _uiState.update { it.copy(selectedVoiceId = existing.voiceId, snackbarMessage = "Referência já importada: " + existing.name) }
+                            null
+                        } else Pair(file, duration)''')
+replace('result.getOrNull()?.let { createVoiceFromFile(name, it.first, it.second) }','result.getOrNull()?.let { createVoiceFromFile(name, it.first, it.second) }')
+replace('    fun selectVoice(voiceId: String?) {\n        _uiState.update', '    fun selectVoice(voiceId: String?) {\n        if (_uiState.value.busy) return\n        _uiState.update')
+p.write_text(s)
